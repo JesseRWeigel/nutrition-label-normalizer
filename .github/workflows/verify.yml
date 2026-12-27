@@ -10,7 +10,9 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The sabotage stage alone allows 40 minutes. Keep the full verifier
+    # intact and leave time for the browser and remaining checks.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
