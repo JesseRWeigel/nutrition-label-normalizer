@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -145,6 +146,64 @@ class TestEveryViewStatesItsBasis(unittest.TestCase):
         _, per_serving = run(["compare", LABELS / "cereal-a-flakes.json",
                               LABELS / "cereal-b-granola.json", "--basis", "per_serving"])
         self.assertNotIn("compounds two roundings", per_serving)
+
+
+class TestDeclaredHundredBasis(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.panel = Path(self.tmp.name) / "volume.json"
+        self.write_panel()
+
+    def write_panel(self, **extra):
+        self.panel.write_text(json.dumps({
+            "name": "Synthetic volume panel",
+            "format": "EU_1169",
+            "declared_basis": "per_100ml",
+            "nutrients": {"energy_kcal": 40, "protein": 3},
+            **extra,
+        }), encoding="utf-8")
+
+    def test_volume_basis_without_serving_or_net_is_preserved(self):
+        code, output = run(["normalize", self.panel, "--basis", "per_100g", "--json"])
+        self.assertEqual(code, 0)
+        label = json.loads(output)
+        self.assertEqual(label["basis_label"], "per 100 ml")
+        self.assertEqual(label["values"]["energy_kcal"]["lo_exact"], "79/2")
+
+    def test_volume_basis_without_quantity_compares_with_volume_not_mass(self):
+        for extra in ([], ["--json"]):
+            with self.subTest(extra=extra):
+                code, output = run(["compare", self.panel,
+                                    LABELS / "cereal-a-flakes.json", *extra])
+                self.assertEqual(code, 2)
+                self.assertIn("without a density conversion", output)
+                code, output = run(["compare", self.panel,
+                                    LABELS / "us-whole-milk.json", *extra])
+                self.assertEqual(code, 0)
+                if extra:
+                    self.assertEqual([row["basis_label"] for row in json.loads(output)],
+                                     ["per 100 ml", "per 100 ml"])
+                else:
+                    self.assertIn("per 100 ml", output)
+
+    def test_declared_mass_basis_is_not_reinterpreted_from_volume_serving(self):
+        self.write_panel(declared_basis="per_100g", serving={"amount": 30, "unit": "ml"})
+        code, output = run(["normalize", self.panel, "--basis", "per_100g"])
+        self.assertEqual(code, 0)
+        self.assertIn("BASIS IN FORCE: per 100 g", output)
+        code, output = run(["normalize", self.panel, "--basis", "per_serving"])
+        self.assertEqual(code, 2)
+        self.assertIn("cannot convert", output)
+
+    def test_declared_volume_basis_is_not_reinterpreted_from_mass_net(self):
+        self.write_panel(net_quantity={"amount": 250, "unit": "g"})
+        code, output = run(["normalize", self.panel, "--basis", "per_100g"])
+        self.assertEqual(code, 0)
+        self.assertIn("BASIS IN FORCE: per 100 ml", output)
+        code, output = run(["normalize", self.panel, "--basis", "per_container"])
+        self.assertEqual(code, 2)
+        self.assertIn("cannot convert", output)
 
 
 class TestRulesCommand(unittest.TestCase):

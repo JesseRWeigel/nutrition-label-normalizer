@@ -209,8 +209,16 @@ class Label:
 
     @property
     def medium_unit(self) -> str:
-        """'g' for a solid, 'ml' for a liquid. Determines whether the hundred-unit
-        basis is per 100 g or per 100 ml."""
+        """Unit of the declared hundred-unit basis, or the serving's medium.
+
+        An explicit per-100 declaration is authoritative: a serving or net quantity
+        in another dimension cannot reinterpret the nutrient figures. A conversion
+        needing that other dimension will fail rather than assume a density.
+        """
+        if self.basis == "per_100g":
+            return "g"
+        if self.basis == "per_100ml":
+            return "ml"
         if self.serving is not None:
             return "ml" if dimension_of(self.serving.unit) == "volume" else "g"
         if self.net_quantity is not None:
